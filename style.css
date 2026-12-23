@@ -204,3 +204,12 @@ html, body {
   margin: 0 0 16px;
   font-size: 0.92rem;
 }
+
+.legal-note {
+  font-size: 0.72rem;
+  color: #b7c4b8;
+  text-align: center;
+  padding: 0 8px 4px;
+  opacity: 0.85;
+}
+

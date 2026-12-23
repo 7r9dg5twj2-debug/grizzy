@@ -23,6 +23,13 @@
 
   const STORAGE_KEY = "grizzy_lemminge_quest_v1";
 
+  const sprites = {
+    grizzy: new Image(),
+    lemming: new Image()
+  };
+  sprites.grizzy.src = "assets/grizzy.jpeg";
+  sprites.lemming.src = "assets/lemming.jpeg";
+
   let state = {
     levelIndex: 0,
     lives: 3,
@@ -264,6 +271,11 @@
       const dist = Math.hypot(dx, dy) || 1;
       const vx = (dx / dist) * g.chaseSpeed * dt;
       const vy = (dy / dist) * g.chaseSpeed * dt;
+      if (Math.abs(vx) > Math.abs(vy)) {
+        g.dir = vx > 0 ? "right" : "left";
+      } else if (Math.abs(vy) > 0) {
+        g.dir = vy > 0 ? "down" : "up";
+      }
       if (canMoveTo(g.x + vx, g.y, g.radius)) g.x += vx;
       if (canMoveTo(g.x, g.y + vy, g.radius)) g.y += vy;
     } else {
@@ -300,6 +312,33 @@
       } else {
         setStatus(`Autsch! Grizzy hat dich erwischt. Noch ${state.lives} Leben.`);
       }
+    }
+  }
+
+  function drawSpriteOrCircle(img, x, y, radius, fallbackColor, strokeColor, flipX = false) {
+    if (img.complete && img.naturalWidth > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(x, y);
+      if (flipX) ctx.scale(-1, 1);
+      ctx.drawImage(img, -radius, -radius, radius * 2, radius * 2);
+      ctx.restore();
+
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = fallbackColor;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 3;
+      ctx.stroke();
     }
   }
 
@@ -364,13 +403,15 @@
     }
 
     // Grizzy (Bär)
-    ctx.fillStyle = "#6d4c41";
-    ctx.beginPath();
-    ctx.arc(state.grizzy.x, state.grizzy.y, state.grizzy.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#2b1b16";
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    drawSpriteOrCircle(
+      sprites.grizzy,
+      state.grizzy.x,
+      state.grizzy.y,
+      state.grizzy.radius,
+      "#6d4c41",
+      "#2b1b16",
+      state.grizzy.dir === "left"
+    );
 
     if (state.alertTimer > 0) {
       ctx.fillStyle = "#ffeb3b";
@@ -381,13 +422,15 @@
 
     // Lemming (Spieler)
     if (state.invulnTimer <= 0 || Math.floor(state.invulnTimer * 10) % 2 === 0) {
-      ctx.fillStyle = "#3498db";
-      ctx.beginPath();
-      ctx.arc(state.player.x, state.player.y, state.player.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "#0e2f44";
-      ctx.lineWidth = 3;
-      ctx.stroke();
+      drawSpriteOrCircle(
+        sprites.lemming,
+        state.player.x,
+        state.player.y,
+        state.player.radius,
+        "#3498db",
+        "#0e2f44",
+        state.player.dir === "left"
+      );
     }
   }
 
