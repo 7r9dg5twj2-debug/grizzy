@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Grizzy & die Lemminge – Hütten-Quest</title>
+  <title>Grizzy &amp; die Lemminge – Hütten-Quest</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -26,6 +26,23 @@
           <div class="overlay-box">
             <h2 id="overlayTitle">Hütten-Quest</h2>
             <p id="overlayText"></p>
+
+            <div class="setup-grid">
+              <label class="setup-field">
+                <span>Anzahl Räume (1–10)</span>
+                <input id="roomCountInput" type="number" min="1" max="10" value="3" />
+              </label>
+
+              <label class="setup-field">
+                <span>Raumgröße</span>
+                <select id="roomSizeSelect">
+                  <option value="small" selected>Klein (10×7)</option>
+                  <option value="medium">Mittel (20×14 – doppelt)</option>
+                  <option value="large">Groß (40×28 – 4×)</option>
+                </select>
+              </label>
+            </div>
+
             <button id="overlayBtn" class="btn primary">Starten</button>
           </div>
         </div>
@@ -48,7 +65,6 @@
     <footer class="legal-note">
       Privates Fan-Projekt – Rechte an <em>Grizzy und die Lemminge</em> bei den jeweiligen Rechteinhabern.
     </footer>
-
   </div>
 
   <script src="levels.js"></script>

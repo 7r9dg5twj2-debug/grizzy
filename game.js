@@ -3,8 +3,6 @@
   const ctx = canvas.getContext("2d");
 
   const TILE = 48;
-  const COLS = 10;
-  const ROWS = 7;
 
   const roomLabel = document.getElementById("roomLabel");
   const heartsLabel = document.getElementById("heartsLabel");
@@ -12,6 +10,9 @@
   const btnDifficulty = document.getElementById("btnDifficulty");
   const btnRestart = document.getElementById("btnRestart");
   const btnAction = document.getElementById("btnAction");
+
+  const roomCountInput = document.getElementById("roomCountInput");
+  const roomSizeSelect = document.getElementById("roomSizeSelect");
 
   const overlay = document.getElementById("overlay");
   const overlayTitle = document.getElementById("overlayTitle");
@@ -21,7 +22,7 @@
   const joystickZone = document.getElementById("joystickZone");
   const joystickKnob = document.getElementById("joystickKnob");
 
-  const STORAGE_KEY = "grizzy_lemminge_quest_v1";
+  const STORAGE_KEY = "grizzy_lemminge_quest_v2";
 
   const sprites = {
     grizzy: new Image(),
@@ -30,7 +31,13 @@
   sprites.grizzy.src = "assets/grizzy.jpeg";
   sprites.lemming.src = "assets/lemming.jpeg";
 
+  let levels = window.generateLevels(3, "small");
+
   let state = {
+    roomCount: 3,
+    roomSize: "small",
+    cols: 10,
+    rows: 7,
     levelIndex: 0,
     lives: 3,
     difficulty: "normal", // "normal" | "hard"
@@ -41,8 +48,9 @@
     alertTimer: 0,
     map: [],
     hearts: [],
-    player: { x: 0, y: 0, dir: "right", speed: 150, radius: 15 },
-    grizzy: { x: 0, y: 0, dir: "left", speed: 78, chaseSpeed: 96, radius: 17, turnTimer: 0 }
+    player: { x: 0, y: 0, dir: "right", speed: 165, radius: 15 },
+    grizzy: { x: 0, y: 0, dir: "left", speed: 78, chaseSpeed: 96, radius: 17, turnTimer: 0 },
+    vacuum: null // nur im letzten Raum aktiv: { x, y, dir, speed, radius, turnTimer }
   };
 
   const input = { x: 0, y: 0 };
@@ -54,10 +62,17 @@
       if (saved.difficulty === "normal" || saved.difficulty === "hard") {
         state.difficulty = saved.difficulty;
       }
-      if (Number.isInteger(saved.levelIndex) && saved.levelIndex >= 0 && saved.levelIndex < window.LEVELS.length) {
-        state.levelIndex = saved.levelIndex;
+      if (Number.isInteger(saved.roomCount)) {
+        state.roomCount = Math.max(1, Math.min(10, saved.roomCount));
+      }
+      if (["small", "medium", "large"].includes(saved.roomSize)) {
+        state.roomSize = saved.roomSize;
       }
     } catch (_) {}
+
+    roomCountInput.value = String(state.roomCount);
+    roomSizeSelect.value = state.roomSize;
+    levels = window.generateLevels(state.roomCount, state.roomSize);
     updateDifficultyBtn();
   }
 
@@ -65,7 +80,8 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         difficulty: state.difficulty,
-        levelIndex: state.levelIndex
+        roomCount: state.roomCount,
+        roomSize: state.roomSize
       }));
     } catch (_) {}
   }
@@ -75,7 +91,7 @@
   }
 
   function updateHud() {
-    roomLabel.textContent = `Raum ${state.levelIndex + 1} / ${window.LEVELS.length}`;
+    roomLabel.textContent = `Raum ${state.levelIndex + 1} / ${levels.length}`;
     heartsLabel.textContent = "❤️".repeat(Math.max(0, state.lives)) + "🖤".repeat(Math.max(0, 3 - state.lives));
   }
 
@@ -84,8 +100,14 @@
   }
 
   function loadLevel(idx, keepLives = false) {
-    state.levelIndex = idx;
-    const lvl = window.LEVELS[idx];
+    state.levelIndex = Math.max(0, Math.min(levels.length - 1, idx));
+    const lvl = levels[state.levelIndex];
+
+    state.cols = lvl.cols;
+    state.rows = lvl.rows;
+    canvas.width = state.cols * TILE;
+    canvas.height = state.rows * TILE;
+
     state.map = lvl.map.map((row) => row.split(""));
     state.hearts = [];
     state.doorOpen = false;
@@ -97,8 +119,8 @@
       state.lives = 3;
     }
 
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < state.rows; r++) {
+      for (let c = 0; c < state.cols; c++) {
         if (state.map[r][c] === "H") {
           state.hearts.push({ col: c, row: r, collected: false });
           state.map[r][c] = ".";
@@ -115,26 +137,51 @@
     state.grizzy.dir = lvl.grizzy.dir || "left";
     state.grizzy.turnTimer = 1.0;
 
+    if (lvl.vacuum) {
+      state.vacuum = {
+        x: (lvl.vacuum.col + 0.5) * TILE,
+        y: (lvl.vacuum.row + 0.5) * TILE,
+        dir: lvl.vacuum.dir || "right",
+        speed: 88,
+        radius: 15,
+        turnTimer: 0.9
+      };
+    } else {
+      state.vacuum = null;
+    }
+
     updateHud();
     saveProgress();
-    setStatus(`${lvl.name}: Drücke den Schalter (S) und öffne dann die Tür.`);
+    setStatus(
+      state.vacuum
+        ? `${lvl.name}: Vorsicht vor Grizzy UND dem Saugroboter!`
+        : `${lvl.name}: Drücke den Schalter (S) und öffne dann die Tür.`
+    );
   }
 
-  function showOverlay(title, text, btnText, onClick) {
+  function showOverlay(title, text, btnText, onClick, applySetup = false) {
     state.paused = true;
     overlayTitle.textContent = title;
     overlayText.textContent = text;
     overlayBtn.textContent = btnText;
     overlayBtn.onclick = () => {
+      if (applySetup) {
+        state.roomCount = Math.max(1, Math.min(10, Number(roomCountInput.value) || 3));
+        state.roomSize = roomSizeSelect.value;
+        roomCountInput.value = String(state.roomCount);
+        levels = window.generateLevels(state.roomCount, state.roomSize);
+        saveProgress();
+        loadLevel(0, false);
+      }
       overlay.classList.add("hidden");
       state.paused = false;
-      if (onClick) onClick();
+      if (onClick && !applySetup) onClick();
     };
     overlay.classList.remove("hidden");
   }
 
   function isWall(col, row) {
-    if (col < 0 || row < 0 || col >= COLS || row >= ROWS) return true;
+    if (col < 0 || row < 0 || col >= state.cols || row >= state.rows) return true;
     const tile = state.map[row][col];
     return tile === "#" || (tile === "D" && !state.doorOpen);
   }
@@ -161,7 +208,7 @@
   function triggerAction() {
     if (state.paused) return;
     const target = getFacingTile();
-    if (target.col < 0 || target.row < 0 || target.col >= COLS || target.row >= ROWS) return;
+    if (target.col < 0 || target.row < 0 || target.col >= state.cols || target.row >= state.rows) return;
 
     const tile = state.map[target.row][target.col];
     if (tile === "S" && !state.switchPressed) {
@@ -175,7 +222,7 @@
       if (!state.doorOpen) {
         setStatus("Die Tür ist noch zu. Drücke erst den Schalter (S)!");
       } else {
-        const next = window.LEVELS[state.levelIndex].doorTarget;
+        const next = levels[state.levelIndex].doorTarget;
         if (next !== null && next !== undefined) {
           loadLevel(next, true);
         }
@@ -189,15 +236,34 @@
       } else {
         showOverlay(
           "Geschafft!",
-          "Du hast die Schokocreme geschnappt und Grizzy ausgetrickst!",
-          "Nochmal spielen",
-          () => loadLevel(0, false)
+          "Du hast die Schokocreme geschnappt und bist dem Saugroboter entwischt!",
+          "Neu starten",
+          null,
+          true
         );
       }
       return;
     }
 
     setStatus("Hier ist nichts zum Auslösen.");
+  }
+
+  function applyDamage(sourceName) {
+    if (state.invulnTimer > 0) return;
+    state.lives -= 1;
+    state.invulnTimer = 1.2;
+    updateHud();
+    if (state.lives <= 0) {
+      showOverlay(
+        "Oh nein!",
+        `${sourceName} hat dich erwischt. Der Raum startet neu – alle Herzen sind wieder da.`,
+        "Raum neu starten",
+        () => loadLevel(state.levelIndex, false),
+        false
+      );
+    } else {
+      setStatus(`Autsch! ${sourceName} hat dich erwischt. Noch ${state.lives} Leben.`);
+    }
   }
 
   function updatePlayer(dt) {
@@ -233,7 +299,6 @@
       }
     }
 
-    // Herzen einsammeln
     state.hearts.forEach((h) => {
       if (h.collected) return;
       const hx = (h.col + 0.5) * TILE;
@@ -258,60 +323,64 @@
     return { x: 1, y: 0 };
   }
 
-  function updateGrizzy(dt) {
+  function updateEnemies(dt) {
     if (state.alertTimer > 0) {
       state.alertTimer -= dt;
-      return;
+    } else {
+      const g = state.grizzy;
+      if (state.difficulty === "hard") {
+        const dx = state.player.x - g.x;
+        const dy = state.player.y - g.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const vx = (dx / dist) * g.chaseSpeed * dt;
+        const vy = (dy / dist) * g.chaseSpeed * dt;
+        if (Math.abs(vx) > Math.abs(vy)) g.dir = vx > 0 ? "right" : "left";
+        else if (Math.abs(vy) > 0) g.dir = vy > 0 ? "down" : "up";
+        if (canMoveTo(g.x + vx, g.y, g.radius)) g.x += vx;
+        if (canMoveTo(g.x, g.y + vy, g.radius)) g.y += vy;
+      } else {
+        g.turnTimer -= dt;
+        const v = dirVec(g.dir);
+        const nx = g.x + v.x * g.speed * dt;
+        const ny = g.y + v.y * g.speed * dt;
+        if (canMoveTo(nx, ny, g.radius) && g.turnTimer > 0) {
+          g.x = nx;
+          g.y = ny;
+        } else {
+          const dirs = ["up", "down", "left", "right"];
+          g.dir = dirs[Math.floor(Math.random() * dirs.length)];
+          g.turnTimer = 0.8 + Math.random() * 1.4;
+        }
+      }
+
+      if (Math.hypot(state.player.x - g.x, state.player.y - g.y) < state.player.radius + g.radius - 4) {
+        applyDamage("Grizzy");
+      }
     }
 
-    const g = state.grizzy;
-    if (state.difficulty === "hard") {
-      const dx = state.player.x - g.x;
-      const dy = state.player.y - g.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      const vx = (dx / dist) * g.chaseSpeed * dt;
-      const vy = (dy / dist) * g.chaseSpeed * dt;
-      if (Math.abs(vx) > Math.abs(vy)) {
-        g.dir = vx > 0 ? "right" : "left";
-      } else if (Math.abs(vy) > 0) {
-        g.dir = vy > 0 ? "down" : "up";
-      }
-      if (canMoveTo(g.x + vx, g.y, g.radius)) g.x += vx;
-      if (canMoveTo(g.x, g.y + vy, g.radius)) g.y += vy;
-    } else {
-      g.turnTimer -= dt;
-      const v = dirVec(g.dir);
-      const nx = g.x + v.x * g.speed * dt;
-      const ny = g.y + v.y * g.speed * dt;
-      if (canMoveTo(nx, ny, g.radius) && g.turnTimer > 0) {
-        g.x = nx;
-        g.y = ny;
+    // Saugroboter im letzten Raum (nur zufällige Bewegung)
+    if (state.vacuum) {
+      const vBot = state.vacuum;
+      vBot.turnTimer -= dt;
+      const v = dirVec(vBot.dir);
+      const nx = vBot.x + v.x * vBot.speed * dt;
+      const ny = vBot.y + v.y * vBot.speed * dt;
+      if (canMoveTo(nx, ny, vBot.radius) && vBot.turnTimer > 0) {
+        vBot.x = nx;
+        vBot.y = ny;
       } else {
         const dirs = ["up", "down", "left", "right"];
-        g.dir = dirs[Math.floor(Math.random() * dirs.length)];
-        g.turnTimer = 0.8 + Math.random() * 1.4;
+        vBot.dir = dirs[Math.floor(Math.random() * dirs.length)];
+        vBot.turnTimer = 0.5 + Math.random() * 1.1;
+      }
+
+      if (Math.hypot(state.player.x - vBot.x, state.player.y - vBot.y) < state.player.radius + vBot.radius - 4) {
+        applyDamage("Der Saugroboter");
       }
     }
 
     if (state.invulnTimer > 0) {
       state.invulnTimer -= dt;
-      return;
-    }
-
-    if (Math.hypot(state.player.x - g.x, state.player.y - g.y) < state.player.radius + g.radius - 4) {
-      state.lives -= 1;
-      state.invulnTimer = 1.2;
-      updateHud();
-      if (state.lives <= 0) {
-        showOverlay(
-          "Oh nein!",
-          "Grizzy hat dich erwischt. Der Raum startet neu – alle Herzen sind wieder da.",
-          "Raum neu starten",
-          () => loadLevel(state.levelIndex, false)
-        );
-      } else {
-        setStatus(`Autsch! Grizzy hat dich erwischt. Noch ${state.lives} Leben.`);
-      }
     }
   }
 
@@ -345,14 +414,12 @@
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Karte zeichnen
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < state.rows; r++) {
+      for (let c = 0; c < state.cols; c++) {
         const x = c * TILE;
         const y = r * TILE;
         const tile = state.map[r][c];
 
-        // Boden
         ctx.fillStyle = (r + c) % 2 === 0 ? "#4e6e43" : "#48663e";
         ctx.fillRect(x, y, TILE, TILE);
 
@@ -386,7 +453,6 @@
       }
     }
 
-    // Herzen
     state.hearts.forEach((h) => {
       if (h.collected) return;
       ctx.font = "22px sans-serif";
@@ -394,15 +460,31 @@
       ctx.fillText("❤️", (h.col + 0.5) * TILE, (h.row + 0.5) * TILE + 8);
     });
 
-    // Blickkontakt-Feld vor dem Lemming hervorheben
     const face = getFacingTile();
-    if (face.col >= 0 && face.row >= 0 && face.col < COLS && face.row < ROWS) {
+    if (face.col >= 0 && face.row >= 0 && face.col < state.cols && face.row < state.rows) {
       ctx.strokeStyle = "rgba(242, 201, 76, 0.9)";
       ctx.lineWidth = 3;
       ctx.strokeRect(face.col * TILE + 4, face.row * TILE + 4, TILE - 8, TILE - 8);
     }
 
-    // Grizzy (Bär)
+    // Saugroboter
+    if (state.vacuum) {
+      const vBot = state.vacuum;
+      ctx.fillStyle = "#2c3e50";
+      ctx.beginPath();
+      ctx.arc(vBot.x, vBot.y, vBot.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#95a5a6";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = "#e74c3c";
+      ctx.beginPath();
+      ctx.arc(vBot.x, vBot.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Grizzy
     drawSpriteOrCircle(
       sprites.grizzy,
       state.grizzy.x,
@@ -420,7 +502,7 @@
       ctx.fillText("!", state.grizzy.x, state.grizzy.y - 22);
     }
 
-    // Lemming (Spieler)
+    // Lemming
     if (state.invulnTimer <= 0 || Math.floor(state.invulnTimer * 10) % 2 === 0) {
       drawSpriteOrCircle(
         sprites.lemming,
@@ -440,13 +522,12 @@
     lastTime = now;
     if (!state.paused) {
       updatePlayer(dt);
-      updateGrizzy(dt);
+      updateEnemies(dt);
     }
     draw();
     requestAnimationFrame(loop);
   }
 
-  // Tastatur (Mac)
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
       e.preventDefault();
@@ -458,7 +539,6 @@
     keys[e.code] = false;
   });
 
-  // Virtueller Joystick (iPad/Touch + Maus)
   let dragging = false;
   const maxDist = 36;
 
@@ -497,7 +577,6 @@
   joystickZone.addEventListener("pointerup", resetJoystick);
   joystickZone.addEventListener("pointercancel", resetJoystick);
 
-  // Buttons
   btnAction.addEventListener("click", triggerAction);
   btnRestart.addEventListener("click", () => loadLevel(state.levelIndex, false));
   btnDifficulty.addEventListener("click", () => {
@@ -507,14 +586,14 @@
     loadLevel(state.levelIndex, false);
   });
 
-  // Start
   loadProgress();
-  loadLevel(state.levelIndex, false);
+  loadLevel(0, false);
   showOverlay(
     "Hütten-Quest",
-    "Steuere den Lemming mit Pfeiltasten oder Joystick. Schau auf Schalter/Türen (gelber Rahmen) und drücke „Auslösen“.",
+    "Wähle Räume (1–10) und Raumgröße. Im letzten Raum fährt zusätzlich ein Saugroboter.",
     "Los geht's!",
-    () => {}
+    null,
+    true
   );
   requestAnimationFrame(loop);
 })();

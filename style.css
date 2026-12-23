@@ -213,3 +213,27 @@ html, body {
   opacity: 0.85;
 }
 
+.setup-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+  text-align: left;
+}
+
+.setup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+
+.setup-field input,
+.setup-field select {
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 2px solid #4f6652;
+  background: #1a241b;
+  color: var(--text);
+  font-weight: 700;
+}
