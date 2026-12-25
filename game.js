@@ -1,5 +1,6 @@
 (() => {
   const canvas = document.getElementById("gameCanvas");
+  const canvasWrap = canvas.parentElement;
   const ctx = canvas.getContext("2d");
 
   const TILE = 48;
@@ -22,7 +23,7 @@
   const joystickZone = document.getElementById("joystickZone");
   const joystickKnob = document.getElementById("joystickKnob");
 
-  const STORAGE_KEY = "grizzy_lemminge_quest_v2";
+  const STORAGE_KEY = "grizzy_lemminge_quest_v3";
 
   const sprites = {
     grizzy: new Image(),
@@ -40,7 +41,7 @@
     rows: 7,
     levelIndex: 0,
     lives: 3,
-    difficulty: "normal", // "normal" | "hard"
+    difficulty: "normal",
     paused: true,
     doorOpen: false,
     switchPressed: false,
@@ -48,9 +49,9 @@
     alertTimer: 0,
     map: [],
     hearts: [],
-    player: { x: 0, y: 0, dir: "right", speed: 165, radius: 15 },
-    grizzy: { x: 0, y: 0, dir: "left", speed: 78, chaseSpeed: 96, radius: 17, turnTimer: 0 },
-    vacuum: null // nur im letzten Raum aktiv: { x, y, dir, speed, radius, turnTimer }
+    player: { x: 0, y: 0, dir: "right", speed: 175, radius: 14 },
+    grizzy: { x: 0, y: 0, dir: "left", speed: 78, chaseSpeed: 96, radius: 16, turnTimer: 0 },
+    vacuum: null
   };
 
   const input = { x: 0, y: 0 };
@@ -59,15 +60,9 @@
   function loadProgress() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-      if (saved.difficulty === "normal" || saved.difficulty === "hard") {
-        state.difficulty = saved.difficulty;
-      }
-      if (Number.isInteger(saved.roomCount)) {
-        state.roomCount = Math.max(1, Math.min(10, saved.roomCount));
-      }
-      if (["small", "medium", "large"].includes(saved.roomSize)) {
-        state.roomSize = saved.roomSize;
-      }
+      if (saved.difficulty === "normal" || saved.difficulty === "hard") state.difficulty = saved.difficulty;
+      if (Number.isInteger(saved.roomCount)) state.roomCount = Math.max(1, Math.min(10, saved.roomCount));
+      if (["small", "medium", "large"].includes(saved.roomSize)) state.roomSize = saved.roomSize;
     } catch (_) {}
 
     roomCountInput.value = String(state.roomCount);
@@ -107,6 +102,9 @@
     state.rows = lvl.rows;
     canvas.width = state.cols * TILE;
     canvas.height = state.rows * TILE;
+    if (canvasWrap) {
+      canvasWrap.style.aspectRatio = `${state.cols} / ${state.rows}`;
+    }
 
     state.map = lvl.map.map((row) => row.split(""));
     state.hearts = [];
@@ -115,9 +113,7 @@
     state.invulnTimer = 0.8;
     state.alertTimer = state.difficulty === "hard" ? 0.7 : 0;
 
-    if (!keepLives) {
-      state.lives = 3;
-    }
+    if (!keepLives) state.lives = 3;
 
     for (let r = 0; r < state.rows; r++) {
       for (let c = 0; c < state.cols; c++) {
@@ -137,18 +133,16 @@
     state.grizzy.dir = lvl.grizzy.dir || "left";
     state.grizzy.turnTimer = 1.0;
 
-    if (lvl.vacuum) {
-      state.vacuum = {
-        x: (lvl.vacuum.col + 0.5) * TILE,
-        y: (lvl.vacuum.row + 0.5) * TILE,
-        dir: lvl.vacuum.dir || "right",
-        speed: 88,
-        radius: 15,
-        turnTimer: 0.9
-      };
-    } else {
-      state.vacuum = null;
-    }
+    state.vacuum = lvl.vacuum
+      ? {
+          x: (lvl.vacuum.col + 0.5) * TILE,
+          y: (lvl.vacuum.row + 0.5) * TILE,
+          dir: lvl.vacuum.dir || "right",
+          speed: 88,
+          radius: 14,
+          turnTimer: 0.9
+        }
+      : null;
 
     updateHud();
     saveProgress();
@@ -187,13 +181,13 @@
   }
 
   function canMoveTo(x, y, radius) {
-    const points = [
+    const pts = [
       [x - radius, y - radius],
       [x + radius, y - radius],
       [x - radius, y + radius],
       [x + radius, y + radius]
     ];
-    return points.every(([px, py]) => !isWall(Math.floor(px / TILE), Math.floor(py / TILE)));
+    return pts.every(([px, py]) => !isWall(Math.floor(px / TILE), Math.floor(py / TILE)));
   }
 
   function getFacingTile() {
@@ -214,37 +208,19 @@
     if (tile === "S" && !state.switchPressed) {
       state.switchPressed = true;
       state.doorOpen = true;
-      setStatus("Schalter gedrückt! Der Weg / die Tür ist jetzt frei.");
+      setStatus("Schalter gedrückt! Tür ist jetzt offen.");
       return;
     }
-
     if (tile === "D") {
-      if (!state.doorOpen) {
-        setStatus("Die Tür ist noch zu. Drücke erst den Schalter (S)!");
-      } else {
-        const next = levels[state.levelIndex].doorTarget;
-        if (next !== null && next !== undefined) {
-          loadLevel(next, true);
-        }
-      }
+      if (!state.doorOpen) setStatus("Tür ist noch zu – erst Schalter (S) auslösen!");
+      else if (levels[state.levelIndex].doorTarget !== null) loadLevel(levels[state.levelIndex].doorTarget, true);
       return;
     }
-
     if (tile === "G") {
-      if (!state.switchPressed) {
-        setStatus("Erst den Schalter (S) in diesem Raum auslösen!");
-      } else {
-        showOverlay(
-          "Geschafft!",
-          "Du hast die Schokocreme geschnappt und bist dem Saugroboter entwischt!",
-          "Neu starten",
-          null,
-          true
-        );
-      }
+      if (!state.switchPressed) setStatus("Erst den Schalter (S) auslösen!");
+      else showOverlay("Geschafft!", "Du hast die Schokocreme geschnappt!", "Neu starten", null, true);
       return;
     }
-
     setStatus("Hier ist nichts zum Auslösen.");
   }
 
@@ -254,13 +230,7 @@
     state.invulnTimer = 1.2;
     updateHud();
     if (state.lives <= 0) {
-      showOverlay(
-        "Oh nein!",
-        `${sourceName} hat dich erwischt. Der Raum startet neu – alle Herzen sind wieder da.`,
-        "Raum neu starten",
-        () => loadLevel(state.levelIndex, false),
-        false
-      );
+      showOverlay("Oh nein!", `${sourceName} hat dich erwischt. Raum startet neu.`, "Raum neu starten", () => loadLevel(state.levelIndex, false), false);
     } else {
       setStatus(`Autsch! ${sourceName} hat dich erwischt. Noch ${state.lives} Leben.`);
     }
@@ -269,48 +239,31 @@
   function updatePlayer(dt) {
     let dx = input.x;
     let dy = input.y;
-
     if (dx === 0 && dy === 0) {
       if (keys.ArrowLeft || keys.KeyA) dx -= 1;
       if (keys.ArrowRight || keys.KeyD) dx += 1;
       if (keys.ArrowUp || keys.KeyW) dy -= 1;
       if (keys.ArrowDown || keys.KeyS) dy += 1;
     }
-
     if (dx !== 0 || dy !== 0) {
       const len = Math.hypot(dx, dy);
       dx /= len;
       dy /= len;
-
-      if (Math.abs(dx) > Math.abs(dy)) {
-        state.player.dir = dx > 0 ? "right" : "left";
-      } else {
-        state.player.dir = dy > 0 ? "down" : "up";
-      }
-
-      const nextX = state.player.x + dx * state.player.speed * dt;
-      const nextY = state.player.y + dy * state.player.speed * dt;
-
-      if (canMoveTo(nextX, state.player.y, state.player.radius)) {
-        state.player.x = nextX;
-      }
-      if (canMoveTo(state.player.x, nextY, state.player.radius)) {
-        state.player.y = nextY;
-      }
+      state.player.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
+      const nx = state.player.x + dx * state.player.speed * dt;
+      const ny = state.player.y + dy * state.player.speed * dt;
+      if (canMoveTo(nx, state.player.y, state.player.radius)) state.player.x = nx;
+      if (canMoveTo(state.player.x, ny, state.player.radius)) state.player.y = ny;
     }
 
     state.hearts.forEach((h) => {
       if (h.collected) return;
-      const hx = (h.col + 0.5) * TILE;
-      const hy = (h.row + 0.5) * TILE;
-      if (Math.hypot(state.player.x - hx, state.player.y - hy) < 26) {
+      if (Math.hypot(state.player.x - (h.col + 0.5) * TILE, state.player.y - (h.row + 0.5) * TILE) < 26) {
         h.collected = true;
         if (state.lives < 3) {
           state.lives += 1;
           updateHud();
           setStatus("Herz eingesammelt! +1 Leben.");
-        } else {
-          setStatus("Herz eingesammelt (schon volle Leben).");
         }
       }
     });
@@ -352,13 +305,11 @@
           g.turnTimer = 0.8 + Math.random() * 1.4;
         }
       }
-
       if (Math.hypot(state.player.x - g.x, state.player.y - g.y) < state.player.radius + g.radius - 4) {
         applyDamage("Grizzy");
       }
     }
 
-    // Saugroboter im letzten Raum (nur zufällige Bewegung)
     if (state.vacuum) {
       const vBot = state.vacuum;
       vBot.turnTimer -= dt;
@@ -373,15 +324,12 @@
         vBot.dir = dirs[Math.floor(Math.random() * dirs.length)];
         vBot.turnTimer = 0.5 + Math.random() * 1.1;
       }
-
       if (Math.hypot(state.player.x - vBot.x, state.player.y - vBot.y) < state.player.radius + vBot.radius - 4) {
         applyDamage("Der Saugroboter");
       }
     }
 
-    if (state.invulnTimer > 0) {
-      state.invulnTimer -= dt;
-    }
+    if (state.invulnTimer > 0) state.invulnTimer -= dt;
   }
 
   function drawSpriteOrCircle(img, x, y, radius, fallbackColor, strokeColor, flipX = false) {
@@ -394,7 +342,6 @@
       if (flipX) ctx.scale(-1, 1);
       ctx.drawImage(img, -radius, -radius, radius * 2, radius * 2);
       ctx.restore();
-
       ctx.strokeStyle = strokeColor;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -405,9 +352,6 @@
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = 3;
-      ctx.stroke();
     }
   }
 
@@ -419,7 +363,6 @@
         const x = c * TILE;
         const y = r * TILE;
         const tile = state.map[r][c];
-
         ctx.fillStyle = (r + c) % 2 === 0 ? "#4e6e43" : "#48663e";
         ctx.fillRect(x, y, TILE, TILE);
 
@@ -427,23 +370,16 @@
           ctx.fillStyle = "#6e4526";
           ctx.fillRect(x, y, TILE, TILE);
           ctx.strokeStyle = "#422714";
-          ctx.lineWidth = 3;
-          ctx.strokeRect(x + 2, y + 2, TILE - 4, TILE - 4);
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 1, y + 1, TILE - 2, TILE - 2);
         } else if (tile === "S") {
           ctx.fillStyle = state.switchPressed ? "#2ecc71" : "#f1c40f";
           ctx.beginPath();
           ctx.arc(x + TILE / 2, y + TILE / 2, 13, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = "#222";
-          ctx.lineWidth = 2;
-          ctx.stroke();
         } else if (tile === "D") {
           ctx.fillStyle = state.doorOpen ? "#2ecc71" : "#8b3a2b";
           ctx.fillRect(x + 6, y + 4, TILE - 12, TILE - 8);
-          ctx.fillStyle = "#fff";
-          ctx.font = "bold 11px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText(state.doorOpen ? "AUF" : "ZU", x + TILE / 2, y + TILE / 2 + 4);
         } else if (tile === "G") {
           ctx.fillStyle = "#5b3216";
           ctx.fillRect(x + 12, y + 12, TILE - 24, TILE - 24);
@@ -467,34 +403,18 @@
       ctx.strokeRect(face.col * TILE + 4, face.row * TILE + 4, TILE - 8, TILE - 8);
     }
 
-    // Saugroboter
     if (state.vacuum) {
-      const vBot = state.vacuum;
       ctx.fillStyle = "#2c3e50";
       ctx.beginPath();
-      ctx.arc(vBot.x, vBot.y, vBot.radius, 0, Math.PI * 2);
+      ctx.arc(state.vacuum.x, state.vacuum.y, state.vacuum.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#95a5a6";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-
       ctx.fillStyle = "#e74c3c";
       ctx.beginPath();
-      ctx.arc(vBot.x, vBot.y, 5, 0, Math.PI * 2);
+      ctx.arc(state.vacuum.x, state.vacuum.y, 5, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Grizzy
-    drawSpriteOrCircle(
-      sprites.grizzy,
-      state.grizzy.x,
-      state.grizzy.y,
-      state.grizzy.radius,
-      "#6d4c41",
-      "#2b1b16",
-      state.grizzy.dir === "left"
-    );
-
+    drawSpriteOrCircle(sprites.grizzy, state.grizzy.x, state.grizzy.y, state.grizzy.radius, "#6d4c41", "#2b1b16", state.grizzy.dir === "left");
     if (state.alertTimer > 0) {
       ctx.fillStyle = "#ffeb3b";
       ctx.font = "bold 20px sans-serif";
@@ -502,17 +422,8 @@
       ctx.fillText("!", state.grizzy.x, state.grizzy.y - 22);
     }
 
-    // Lemming
     if (state.invulnTimer <= 0 || Math.floor(state.invulnTimer * 10) % 2 === 0) {
-      drawSpriteOrCircle(
-        sprites.lemming,
-        state.player.x,
-        state.player.y,
-        state.player.radius,
-        "#3498db",
-        "#0e2f44",
-        state.player.dir === "left"
-      );
+      drawSpriteOrCircle(sprites.lemming, state.player.x, state.player.y, state.player.radius, "#3498db", "#0e2f44", state.player.dir === "left");
     }
   }
 
@@ -529,25 +440,18 @@
   }
 
   window.addEventListener("keydown", (e) => {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
-      e.preventDefault();
-    }
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
     keys[e.code] = true;
     if (e.code === "Space" || e.code === "Enter") triggerAction();
   });
-  window.addEventListener("keyup", (e) => {
-    keys[e.code] = false;
-  });
+  window.addEventListener("keyup", (e) => { keys[e.code] = false; });
 
   let dragging = false;
   const maxDist = 36;
-
   function updateJoystick(clientX, clientY) {
     const rect = joystickZone.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    let dx = clientX - cx;
-    let dy = clientY - cy;
+    let dx = clientX - (rect.left + rect.width / 2);
+    let dy = clientY - (rect.top + rect.height / 2);
     const dist = Math.hypot(dx, dy);
     if (dist > maxDist) {
       dx = (dx / dist) * maxDist;
@@ -557,28 +461,22 @@
     input.x = dx / maxDist;
     input.y = dy / maxDist;
   }
-
   function resetJoystick() {
     dragging = false;
     input.x = 0;
     input.y = 0;
     joystickKnob.style.transform = "translate(0, 0)";
   }
-
-  joystickZone.addEventListener("pointerdown", (e) => {
-    dragging = true;
-    joystickZone.setPointerCapture(e.pointerId);
-    updateJoystick(e.clientX, e.clientY);
-  });
-  joystickZone.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    updateJoystick(e.clientX, e.clientY);
-  });
+  joystickZone.addEventListener("pointerdown", (e) => { dragging = true; joystickZone.setPointerCapture(e.pointerId); updateJoystick(e.clientX, e.clientY); });
+  joystickZone.addEventListener("pointermove", (e) => { if (dragging) updateJoystick(e.clientX, e.clientY); });
   joystickZone.addEventListener("pointerup", resetJoystick);
   joystickZone.addEventListener("pointercancel", resetJoystick);
 
   btnAction.addEventListener("click", triggerAction);
-  btnRestart.addEventListener("click", () => loadLevel(state.levelIndex, false));
+  btnRestart.addEventListener("click", () => {
+    levels = window.generateLevels(state.roomCount, state.roomSize);
+    loadLevel(state.levelIndex, false);
+  });
   btnDifficulty.addEventListener("click", () => {
     state.difficulty = state.difficulty === "normal" ? "hard" : "normal";
     updateDifficultyBtn();
@@ -588,12 +486,6 @@
 
   loadProgress();
   loadLevel(0, false);
-  showOverlay(
-    "Hütten-Quest",
-    "Wähle Räume (1–10) und Raumgröße. Im letzten Raum fährt zusätzlich ein Saugroboter.",
-    "Los geht's!",
-    null,
-    true
-  );
+  showOverlay("Hütten-Quest", "Wähle Räume (1–10) und Raumgröße. Im letzten Raum fährt zusätzlich ein Saugroboter.", "Los geht's!", null, true);
   requestAnimationFrame(loop);
 })();
